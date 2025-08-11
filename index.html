@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Chemistry Equation Balancer</title>
+  <link rel="icon" type="image/png" href="https://dihad.github.io/Repeating-Decimal-Operations/web%20icon.jpeg" />
+  <meta name="description" content="Balance chemical equations (vanilla HTML/CSS/JS) - non-blocking worker-based solver." />
+  <style>
+    :root{
+      --bg:#071019;
+      --panel:#0b1720;
+      --accent:#34d399;
+      --muted:#9aa6b2;
+      --glass:rgba(255,255,255,0.03);
+      --glass-2:rgba(255,255,255,0.02);
+      --max-width:1100px;
+      font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+    }
+    html,body{height:100%;margin:0;background:
+      radial-gradient(1200px 600px at 10% 10%, rgba(52,211,153,0.03), transparent),
+      linear-gradient(180deg, rgba(255,255,255,0.01), rgba(0,0,0,0.02)),
+      var(--bg);
+      color:#d9eef5;
+    }
+    .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px}
+    .card{
+      width:min(var(--max-width),98%);
+      background:linear-gradient(180deg,var(--panel), rgba(10,24,32,0.98));
+      border-radius:14px;
+      padding:18px;
+      box-shadow:0 12px 30px rgba(6,11,15,0.9);
+      border:1px solid rgba(255,255,255,0.03);
+      box-sizing:border-box;
+    }
+
+    header{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+    .logo{width:52px;height:52px;border-radius:12px;background:linear-gradient(135deg, rgba(52,211,153,0.06), rgba(0,122,255,0.03));display:flex;align-items:center;justify-content:center}
+    .logo img{width:40px;height:40px;border-radius:8px;object-fit:cover}
+    h1{font-size:18px;margin:0}
+    .lead{color:var(--muted);margin:0;font-size:13px}
+
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .panel{background:var(--glass);padding:12px;border-radius:10px;border:1px solid var(--glass-2);box-sizing:border-box}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:8px}
+
+    textarea{
+      width:100%; min-height:120px; resize:vertical;
+      background:transparent;color:inherit;border:none;outline:none;font-size:15px;padding:8px;
+      box-sizing:border-box;
+    }
+
+    .controls{display:flex;gap:8px;align-items:center;margin-top:10px}
+    .controls button{padding:10px 14px;border-radius:10px;font-weight:700;border:none;cursor:pointer}
+    button.primary{background:linear-gradient(180deg,var(--accent),#18a27f); color:#022; }
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04); color:var(--muted) }
+
+    /* responsive/touch */
+    .controls button{font-size:14px}
+    .output{min-height:100px;display:flex;align-items:center;justify-content:center;font-weight:700;letter-spacing:0.4px}
+    .hint{font-size:13px;color:var(--muted);margin-top:8px}
+
+    footer{margin-top:12px;color:var(--muted);font-size:13px}
+
+    /* mobile adjustments */
+    @media (max-width:880px){
+      .grid{grid-template-columns:1fr; }
+      .card{padding:14px}
+      header{gap:10px}
+      .logo{width:46px;height:46px}
+      .logo img{width:34px;height:34px}
+      .controls{flex-direction:column; align-items:stretch}
+      .controls button{width:100%}
+      textarea{min-height:140px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" role="main" aria-labelledby="title">
+      <header>
+        <div class="logo" aria-hidden="true">
+          <!-- example icon, swap to your own -->
+          <img src="https://dihad.github.io/Repeating-Decimal-Operations/web%20icon.jpeg" alt="">
+        </div>
+        <div>
+          <h1 id="title">Chemistry Equation Balancer</h1>
+          <p class="lead">Paste reactants (left) and products (right) and click Balance.</p>
+        </div>
+      </header>
+
+      <div class="grid" role="region" aria-label="Inputs">
+        <div class="panel">
+          <label for="leftInput">Reactants (left) — you may paste a full equation in either box</label>
+          <textarea id="leftInput" placeholder="Mg(NO3)2"></textarea>
+
+          <div class="controls" aria-hidden="false">
+            <button id="balanceBtn" class="primary">Balance</button>
+            <button id="swapBtn" class="ghost" title="Swap left and right">Flip sides</button>
+            <button id="runTestsBtn" class="ghost">Run tests</button>
+          </div>
+
+          <div class="hint" style="margin-top:10px">Examples: <button class="ghost btn-example" data-ex="Mg + O2 -> MgO">Mg + O2 → MgO</button> <button class="ghost btn-example" data-ex="C2H6 + O2 -> CO2 + H2O">C2H6 combustion</button></div>
+        </div>
+
+        <div class="panel">
+          <label for="rightInput">Products (right)</label>
+          <textarea id="rightInput" placeholder="MgO + NO2 + O2"></textarea>
+          <div class="hint">Tip: paste full equation with <code>-></code>, or provide reactants/products separately.</div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <label>Balanced result</label>
+        <div id="result" class="output">—</div>
+      </div>
+
+      <footer>Made by Dihad Hasan 2025</footer>
+    </div>
+  </div>
+
+  <script>
+  // ----------------------
+  // Utility: small fraction type (exact arithmetic)
+  // ----------------------
+  function gcd(a,b){ a=Math.abs(a); b=Math.abs(b); while(b){ const t=a%b; a=b; b=t; } return a; }
+  function lcm(a,b){ if(a===0||b===0) return 0; return Math.abs(a/gcd(a,b)*b); }
+
+  class Frac {
+    constructor(n,d=1){
+      if(d===0) throw new Error('zero denominator');
+      if(Number.isInteger(n) && Number.isInteger(d)){
+        const sign = (d<0)? -1 : 1;
+        n = n*sign; d = Math.abs(d);
+        const g = gcd(Math.abs(n), d);
+        this.n = n/g; this.d = d/g;
+      } else {
+        const s = String(n);
+        if(s.indexOf('.') >= 0){
+          const dec = s.split('.')[1].length;
+          const denom = Math.pow(10, dec);
+          return new Frac(Math.round(n*denom), denom).reduce();
+        }
+        this.n = n; this.d = d;
+      }
+    }
+    reduce(){ const g = gcd(Math.abs(this.n), this.d); this.n/=g; this.d/=g; return this; }
+    add(b){ b = (b instanceof Frac)? b : new Frac(b); return new Frac(this.n*b.d + b.n*this.d, this.d*b.d); }
+    sub(b){ b = (b instanceof Frac)? b : new Frac(b); return this.add(new Frac(-b.n,b.d)); }
+    mul(b){ b = (b instanceof Frac)? b : new Frac(b); return new Frac(this.n*b.n, this.d*b.d); }
+    div(b){ b = (b instanceof Frac)? b : new Frac(b); return new Frac(this.n*b.d, this.d*b.n); }
+    neg(){ return new Frac(-this.n, this.d); }
+    isZero(){ return this.n === 0; }
+    toString(){ return (this.d===1) ? String(this.n) : `${this.n}/${this.d}`; }
+  }
+
+  // ----------------------
+  // Sanitizers & parser
+  // ----------------------
+  function normalizeArrows(s){ return s.replace(/[→⇌↔]/g,'->').replace(/=>/g,'->'); }
+  function sanitizeInput(s){
+    if(!s) return '';
+    s = s.replace(/\u00A0/g,' ').replace(/\s+/g,' ').trim();
+    s = s.replace(/\s*\(\s*/g,'(').replace(/\s*\)\s*/g,')');
+    s = s.replace(/([A-Za-z])\s+\(/g,'$1(').replace(/\)\s+(\d+)/g,')$1');
+    s = normalizeArrows(s);
+    return s;
+  }
+
+  function parseFormula(formula){
+    formula = (formula||'').trim();
+    // remove charge annotations like ^2+ or (+) but don't strip subscripts
+    formula = formula.replace(/\^\{?[0-9+-]+\}?/g,'').replace(/\([+-\s]*\)/g,'');
+    const toks = [];
+    for(let i=0;i<formula.length;){
+      const ch = formula[i];
+      if(ch==='('||ch===')'){ toks.push(ch); i++; continue; }
+      if(/[A-Z]/.test(ch)){
+        let el = ch; i++;
+        while(i<formula.length && /[a-z]/.test(formula[i])){ el += formula[i]; i++; }
+        toks.push(el); continue;
+      }
+      if(/[0-9]/.test(ch)){
+        let num=''; while(i<formula.length && /[0-9]/.test(formula[i])){ num += formula[i]; i++; }
+        toks.push(num); continue;
+      }
+      i++;
+    }
+    const stack=[{}];
+    while(toks.length){
+      const t = toks.shift();
+      if(t==='('){ stack.unshift({}); }
+      else if(t===')'){
+        const mult = (toks[0] && /^[0-9]+$/.test(toks[0]))? Number(toks.shift()) : 1;
+        const grp = stack.shift();
+        const top = stack[0];
+        for(const k in grp) top[k] = (top[k]||0) + grp[k]*mult;
+      } else if(/^[A-Z][a-z]?$/.test(t)){
+        const num = (toks[0] && /^[0-9]+$/.test(toks[0]))? Number(toks.shift()) : 1;
+        const top = stack[0];
+        top[t] = (top[t]||0) + num;
+      }
+    }
+    return stack[0];
+  }
+
+  // ----------------------
+  // Build matrix (integer counts) — returns both integer matrix (for worker brute) and Frac matrix (for RREF)
+  // ----------------------
+  function splitSides(input){
+    input = normalizeArrows(input||'');
+    const m = input.match(/(<?->|->|=|⇌|<->)/);
+    if(m){
+      const idx = m.index; const a = m[0];
+      return [ input.slice(0,idx).trim(), input.slice(idx + a.length).trim() ];
+    }
+    return [input.trim(), ''];
+  }
+  function splitMolecules(side){ if(!side) return []; return side.split('+').map(s=>s.trim()).filter(Boolean); }
+
+  function buildMatrices(reactants, products){
+    const molecules = reactants.concat(products);
+    const molMaps = molecules.map(m => parseFormula(m));
+    const elementsSet = new Set();
+    molMaps.forEach(map => { for(const k in map) elementsSet.add(k); });
+    const elements = Array.from(elementsSet);
+
+    // integerRows: rows as arrays of integers (for worker)
+    const integerRows = elements.map(el => molecules.map((m,i) => (molMaps[i][el]||0) * (i < reactants.length ? 1 : -1) ));
+
+    // fracRows: rows as Frac objects for RREF/nullspace
+    const fracRows = elements.map(el => molecules.map((m,i) => new Frac( (molMaps[i][el]||0) * (i < reactants.length ? 1 : -1) ) ));
+
+    return { integerRows, fracRows, elements, molecules, molMaps };
+  }
+
+  // ----------------------
+  // RREF / nullspace (fast)
+  // ----------------------
+  function rref(fracMat){
+    const rows = fracMat.length; const cols = fracMat[0].length;
+    const A = fracMat.map(r => r.map(x => new Frac(x.n, x.d)));
+    let r = 0; const pivots = [];
+    for(let c=0; c<cols && r<rows; c++){
+      let pivot = -1;
+      for(let i=r;i<rows;i++) if(!A[i][c].isZero()){ pivot = i; break; }
+      if(pivot === -1) continue;
+      if(pivot !== r){ const tmp = A[pivot]; A[pivot] = A[r]; A[r] = tmp; }
+      const pv = A[r][c];
+      for(let j=c;j<cols;j++) A[r][j] = A[r][j].div(pv);
+      for(let i=0;i<rows;i++) if(i!==r && !A[i][c].isZero()){
+        const f = A[i][c];
+        for(let j=c;j<cols;j++) A[i][j] = A[i][j].sub(f.mul(A[r][j]));
+      }
+      pivots.push(c); r++;
+    }
+    return { rref: A, pivots };
+  }
+
+  function nullspace(fracMat){
+    const rows = fracMat.length; const cols = fracMat[0].length;
+    if(cols === 0) return [];
+    if(rows === 0) return Array(cols).fill(1);
+    const { rref: A, pivots } = rref(fracMat);
+    const pivotSet = new Set(pivots);
+    const freeCols = [];
+    for(let c=0;c<cols;c++) if(!pivotSet.has(c)) freeCols.push(c);
+    if(freeCols.length === 0) return Array(cols).fill(1);
+
+    const pivotRowForCol = {};
+    for(let i=0;i<A.length;i++){
+      for(let j=0;j<cols;j++){
+        if(!A[i][j].isZero()){ pivotRowForCol[j] = i; break; }
+      }
+    }
+    const sol = Array(cols).fill(null).map(()=> new Frac(0));
+    freeCols.forEach(c => sol[c] = new Frac(1));
+    for(const pc of pivots){
+      const row = pivotRowForCol[pc];
+      if(row === undefined) continue;
+      let s = new Frac(0);
+      for(let c=pc+1;c<cols;c++) if(!A[row][c].isZero()) s = s.add( A[row][c].mul(sol[c]) );
+      sol[pc] = s.neg();
+    }
+    let common = 1;
+    for(let i=0;i<cols;i++) common = lcm(common, sol[i].d);
+    const intVec = sol.map(f => f.n * (common / f.d));
+    let g = 0; intVec.forEach(v => g = gcd(g, Math.abs(v)));
+    const finalVec = intVec.map(v => v/g);
+    const anyPos = finalVec.some(v=> v>0); const anyNeg = finalVec.some(v=> v<0);
+    if(anyNeg && !anyPos) return finalVec.map(v => -v);
+    return finalVec;
+  }
+
+  // ----------------------
+  // Web Worker: brute-force solver (runs off main thread)
+  // (created on demand via blob URL)
+  // ----------------------
+  let bruteWorker = null;
+  function makeBruteWorker(){
+    if(bruteWorker) return bruteWorker;
+    const blob = new Blob([`
+      self.onmessage = function(ev){
+        const data = ev.data;
+        const rows = data.matrix; // array of rows (integers)
+        const cols = rows[0].length;
+        const maxCoeff = data.maxCoeff || 12;
+        const start = Date.now();
+        const timeLimit = data.timeLimit || 1500; // ms
+        // simple check: if too many cols, bail quickly
+        if(cols > 12){
+          self.postMessage({ found: null });
+          return;
+        }
+        const arr = new Array(cols).fill(1);
+        let found = null;
+        function isBalanced(){
+          for(let r=0;r<rows.length;r++){
+            let sum = 0;
+            for(let c=0;c<cols;c++) sum += rows[r][c] * arr[c];
+            if(sum !== 0) return false;
+          }
+          return true;
+        }
+        function dfs(i){
+          if(found) return;
+          if(Date.now() - start > timeLimit) return;
+          if(i===cols){
+            if(isBalanced()) found = arr.slice();
+            return;
+          }
+          for(let v=1; v<=maxCoeff; v++){
+            arr[i] = v;
+            dfs(i+1);
+            if(found) return;
+          }
+        }
+        dfs(0);
+        self.postMessage({ found: found });
+      };
+    `], { type: 'application/javascript' });
+    const url = URL.createObjectURL(blob);
+    bruteWorker = new Worker(url);
+    return bruteWorker;
+  }
+
+  // helper to run worker and get Promise
+  function runBruteWorker(matrix, maxCoeff=12, timeLimit=1500){
+    return new Promise((resolve, reject) => {
+      try{
+        const worker = makeBruteWorker();
+        const onmessage = function(ev){
+          worker.removeEventListener('message', onmessage);
+          resolve(ev.data.found);
+        };
+        // if worker has been created previously, it remains; we attach listener
+        worker.addEventListener('message', onmessage);
+        worker.postMessage({ matrix: matrix, maxCoeff: maxCoeff, timeLimit: timeLimit });
+        // safety timeout slightly longer than worker timeLimit
+        setTimeout(()=> {
+          // If still no response after (timeLimit+2000), resolve null
+          resolve(null);
+        }, timeLimit + 2000);
+      } catch(e){
+        resolve(null);
+      }
+    });
+  }
+
+  // ----------------------
+  // Orchestrator: try nullspace first (fast) then ask worker for brute force if needed
+  // ----------------------
+  async function solveStoichiometry(reactants, products){
+    // build matrices
+    const { integerRows, fracRows, elements, molecules } = buildMatrices(reactants, products);
+    if(molecules.length === 0) throw new Error('No molecules found');
+    // first try algebraic nullspace (fast)
+    try{
+      if(fracRows.length === 0){
+        // trivial: no elements (weird), return ones
+        return Array(molecules.length).fill(1);
+      }
+      const nspace = nullspace(fracRows);
+      if(nspace && nspace.length === molecules.length){
+        // validate solution (integers)
+        const ok = validateIntegerSolution(integerRows, nspace);
+        if(ok) return nspace;
+      }
+    } catch(e){
+      // ignore and fallback to brute force
+      console.warn('nullspace failed or returned invalid solution, falling back to brute', e);
+    }
+    // worker brute force attempts (increasing limits)
+    const matrixForWorker = integerRows; // rows: elements; cols: molecules
+    // small search first
+    let found = await runBruteWorker(matrixForWorker, 8, 800);
+    if(found) return simplifyVector(found);
+    // extended
+    found = await runBruteWorker(matrixForWorker, 20, 1200);
+    if(found) return simplifyVector(found);
+    // deep attempt (longer)
+    found = await runBruteWorker(matrixForWorker, 60, 3000);
+    if(found) return simplifyVector(found);
+    // give up
+    return null;
+  }
+
+  function validateIntegerSolution(intRows, vec){
+    for(let r=0;r<intRows.length;r++){
+      let sum = 0;
+      for(let c=0;c<vec.length;c++) sum += intRows[r][c] * vec[c];
+      if(sum !== 0) return false;
+    }
+    return true;
+  }
+  function simplifyVector(vec){
+    let g = 0;
+    vec.forEach(v => g = gcd(g, Math.abs(v)));
+    if(g === 0) return vec;
+    const simplified = vec.map(v => v/g);
+    // ensure positivity if possible
+    const anyPos = simplified.some(v => v>0);
+    const anyNeg = simplified.some(v => v<0);
+    if(anyNeg && !anyPos) return simplified.map(v => -v);
+    return simplified;
+  }
+
+  function formatEquation(molecules, coeffs){
+    return molecules.map((m,i) => (coeffs[i] === 1 ? '' : String(coeffs[i])) + m).join(' + ');
+  }
+
+  // ----------------------
+  // UI & wiring
+  // ----------------------
+  const leftInput = document.getElementById('leftInput');
+  const rightInput = document.getElementById('rightInput');
+  const resultEl = document.getElementById('result');
+  const balanceBtn = document.getElementById('balanceBtn');
+  const swapBtn = document.getElementById('swapBtn');
+  const runTestsBtn = document.getElementById('runTestsBtn');
+
+  async function balanceHandler(){
+    // disable while working
+    balanceBtn.disabled = true; swapBtn.disabled = true; runTestsBtn.disabled = true;
+    const prevText = balanceBtn.textContent;
+    balanceBtn.textContent = 'Working…';
+    resultEl.textContent = 'Working…';
+    try{
+      const leftRaw = sanitizeInput(leftInput.value || '');
+      const rightRaw = sanitizeInput(rightInput.value || '');
+      let leftSide = leftRaw, rightSide = rightRaw;
+      if(leftRaw.includes('->')){
+        const p = splitSides(leftRaw); leftSide = p[0]; rightSide = p[1];
+      } else if((!leftRaw || leftRaw==='') && rightRaw.includes('->')){
+        const p = splitSides(rightRaw); leftSide = p[0]; rightSide = p[1];
+      }
+      const reactants = splitMolecules(leftSide || '');
+      const products = splitMolecules(rightSide || '');
+      if(reactants.length === 0 || products.length === 0){
+        throw new Error('Please provide reactants (left) and products (right), or paste full equation with ->');
+      }
+
+      const solution = await solveStoichiometry(reactants, products);
+      if(!solution){
+        resultEl.textContent = 'Error: Could not balance (search exhausted)';
+      } else {
+        const leftCoeffs = solution.slice(0, reactants.length);
+        const rightCoeffs = solution.slice(reactants.length);
+        const leftStr = formatEquation(reactants, leftCoeffs);
+        const rightStr = formatEquation(products, rightCoeffs);
+        resultEl.textContent = leftStr + ' -> ' + rightStr;
+      }
+    } catch(err){
+      resultEl.textContent = 'Error: ' + (err && err.message ? err.message : String(err));
+    } finally{
+      balanceBtn.disabled = false; swapBtn.disabled = false; runTestsBtn.disabled = false;
+      balanceBtn.textContent = prevText;
+    }
+  }
+
+  balanceBtn.addEventListener('click', balanceHandler);
+  swapBtn.addEventListener('click', ()=>{
+    const a = leftInput.value; leftInput.value = rightInput.value; rightInput.value = a;
+  });
+
+  // example buttons
+  document.querySelectorAll('.btn-example').forEach(b=>{
+    b.addEventListener('click', ()=>{ leftInput.value = b.dataset.ex; rightInput.value = ''; });
+  });
+
+  // ----------------------
+  // Tests (kept lightweight)
+  // ----------------------
+  const TESTS = [
+    { in: 'Mg + O2 -> MgO', expected: '2Mg + O2 -> 2MgO'},
+    { in: 'C2H6 + O2 -> CO2 + H2O', expected: '2C2H6 + 7O2 -> 4CO2 + 6H2O'},
+    { in: 'Fe + O2 -> Fe2O3', expected: '4Fe + 3O2 -> 2Fe2O3'},
+    { in: 'Mg(NO3)2 -> MgO + NO2 + O2', expected: '2Mg(NO3)2 -> 2MgO + 4NO2 + O2'},
+    { in: 'KMnO4 + HCl -> KCl + MnCl2 + H2O + Cl2', expected: '2KMnO4 + 16HCl -> 2KCl + 2MnCl2 + 8H2O + 5Cl2'}
+  ];
+
+  function normalize(s){ return (s||'').replace(/\s+/g,' ').replace(/\s*->\s*/g,' -> ').trim(); }
+
+  async function runTests(){
+    runTestsBtn.disabled = true;
+    runTestsBtn.textContent = 'Running tests…';
+    const results = [];
+    for(const tc of TESTS){
+      try{
+        // For tests we allow passing full eq as left input
+        const left = tc.in;
+        const res = await (async ()=> {
+          // quick balancing via existing code: if full equation parsed, pass it as left
+          try{
+            const leftRaw = sanitizeInput(left);
+            const parts = splitSides(leftRaw);
+            // if arrow present, put it into leftInput so handler recognizes it
+            if(leftRaw.includes('->')) {
+              leftInput.value = leftRaw;
+              rightInput.value = '';
+            } else {
+              leftInput.value = left;
+              rightInput.value = '';
+            }
+            // call solver directly
+            const p = splitSides(leftRaw);
+            if(p[1]) {
+              // full equation
+              const parts2 = splitSides(leftRaw);
+              const reactants = splitMolecules(parts2[0]);
+              const products = splitMolecules(parts2[1]);
+              const sol = await solveStoichiometry(reactants, products);
+              if(!sol) throw new Error('No solution');
+              const leftCoeffs = sol.slice(0, reactants.length);
+              const rightCoeffs = sol.slice(reactants.length);
+              return (formatEquation(reactants, leftCoeffs) + ' -> ' + formatEquation(products, rightCoeffs));
+            } else {
+              // treat as left-only and call solver with empty right to let code throw
+              const reactants = splitMolecules(left);
+              // fallback trivial
+              return null;
+            }
+          } catch(e){
+            return null;
+          }
+        })();
+        const ok = res && normalize(res) === normalize(tc.expected);
+        results.push({ case: tc.in, ok, got: res, expected: tc.expected });
+      } catch(e){
+        results.push({ case: tc.in, ok:false, error: String(e) });
+      }
+    }
+    // show simple summary
+    const passed = results.filter(r=>r.ok).length;
+    runTestsBtn.textContent = `Run tests (${passed}/${TESTS.length} passed)`;
+    runTestsBtn.disabled = false;
+    console.group('Balancer tests');
+    results.forEach(r=> console.log(r));
+    console.groupEnd();
+    // re-enable button
+    runTestsBtn.disabled = false;
+    return results;
+  }
+
+  runTestsBtn.addEventListener('click', runTests);
+
+  // prefill example
+  leftInput.value = 'Mg(NO3)2';
+  rightInput.value = 'MgO + NO2 + O2';
+
+  // run tests quietly on load (no blocking)
+  setTimeout(()=>{ runTests().catch(()=>{}); }, 250);
+
+  </script>
+</body>
+</html>
